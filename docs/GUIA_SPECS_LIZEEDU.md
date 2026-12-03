@@ -100,6 +100,7 @@ Confirmados nas views (`fiscallizeon/applications/views.py` e `fiscallizeon/exam
   - Quando uma nova opção complementa ou herda da opção original, ela deve seguir **exatamente** as mesmas regras da opção original — incluindo valores especiais (ex.: `0` não-explícito com seletor `>`) e exatamente os mesmos seletores de exclusão (`:not(.katex *):not(.MathJax *)`).
   - Se o seletor novo divergir do seletor base em relação a `.MathJax` / `.katex`, o caso **"campo preenchido igual ao pai"** (`24 × 24`) vai renderizar diferente do caso **"campo em branco / herdado"** (`24 × vazio`) em questões com fórmulas!
 - **Marcadores e elementos auxiliares:** lembrar de verificar elementos acoplados (ex.: `.question .alternatives span.question-number` para o círculo `A..E` acompanhar o tamanho configurado).
+- **Utilitários Bootstrap com `!important` em `exam-print.css` e tabelas irmãs dentro de `.alternatives`:** classes como `.py-0` (`padding-top/bottom: 0 !important`) bloqueiam CSS sem `!important`; para estilizar as linhas de alternativas sem afetar a tabela de resposta comentada/feedback (`table.mt-3` quando `print_correct_answers` está ativo), prefira seletores específicos como `div.question .alternatives table tr.d-flex > td`.
 - **Cuidado com `0` vs `None`:** nunca usar `if valor:` para checar presença de campo inteiro opcional onde `0` é válido (`is not None` / `!== null`).
 
 ---
