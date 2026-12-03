@@ -1,165 +1,141 @@
-# Guia de Criação de Specs, Implementação e Troubleshooting (`lizeedu`)
+# Guia de Criação de Specs, Mapeamento de Arquivos e Troubleshooting (`lizeedu`)
 
 > **Como usar:** Ao iniciar uma nova OpenSpec (`/openspec-propose`, `/openspec-new-change`, `/openspec-explore`) neste workspace, peça para o agente ler este guia **antes** de propor mudanças, junto com `AGENTS.md` e `docs/problemas-e-solucoes.md` do repositório principal (`lizeedu`).
 >
-> Este documento consolida aprendizados práticos das tasks `CU-86ak8t23v` e `CU-86ak8vemv` para evitar retrabalho em revisão, omissão de telas ativas, edição de arquivos mortos e erros recorrentes de ambiente local.
+> Este documento consolida os aprendizados práticos das tasks `CU-86ak8t23v` e `CU-86ak8vemv` para garantir cobertura completa já na primeira versão da spec — evitando esquecer telas/APIs, editar arquivos mortos ou deixar lacunas entre backend, frontend e impressão.
 
 ---
 
-## 1. Descoberta de Escopo: Cobrir Todos os Fluxos Ativos (e Ignorar Código Morto)
+## 1. Protocolo de Descoberta (Antes de Fechar `proposal.md`, `design.md` e `tasks.md`)
 
-Antes de fechar `proposal.md`, `design.md` e `tasks.md`, **sempre rastreie nas `views.py` e `urls.py` quais templates e endpoints são realmente servidos em produção**. Nunca confie apenas no nome do arquivo ou em busca simples de templates.
+Para não deixar nenhum local de fora nem tocar código em desuso, siga estes 4 passos antes de aprovar a spec:
 
-### 1.1 Mapa dos 6 Fluxos Ativos de Diagramação e Impressão (`ExamPrintConfig`)
+1. **Rastrear o campo irmão em todo o repositório:**
+   Quando a feature adiciona uma nova opção ao lado de outra já existente (ex.: nova configuração de prova, cabeçalho, fonte, alternativa, aplicação), rode um `grep` completo antes de fechar a spec:
+   ```bash
+   grep -rnE "<campo_snake>|<campo_camel>" fiscallizeon/
+   ```
+   Cada ocorrência encontrada precisa de decisão explícita: *"o novo campo entra aqui também ou fica fora de escopo?"*
+2. **Validar se o arquivo encontrado está ativo nas `views.py` e `urls.py`:**
+   Nunca confie apenas no nome do template. Sempre confira em `views.py` / `urls.py` qual template é realmente renderizado hoje (ex.: `application_list_new.html` vs `application_list.html`; `v2/exam_print.html` / `v2/exam_print_new.html` vs `v2/exam_print_old.html`).
+3. **Inspecionar componentes e accordions existentes antes de criar mockups (`references/`):**
+   Leia os templates reais de destino (ex.: `diagram_layout_edit.html`, `exam_configs_form.html`, `modal_print.html`) antes de desenhar referências HTML ou sugerir onde um campo novo vai morar.
+4. **Mapear a jornada completa de ponta a ponta (7 camadas):**
+   Só feche `tasks.md` depois de checar todas as 7 camadas da Seção 2 abaixo: Model/Migration → APIs de config → Impressão/Preview → Malotes → Todos os Frontends Ativos → Templates de Saída → Testes de ponta a ponta.
 
-Sempre que uma feature alterar configurações de impressão, layout de prova, cabeçalho, fonte, espaçamento ou exibição de questão, avalie impacto nos **6 fluxos ativos** abaixo:
+---
 
-| # | Fluxo Ativo | Frontend / Templates | Backend / APIs / Tasks | Observações Críticas |
-|---|---|---|---|---|
-| 1 | **Padrões de Impressão (CRUD)** | `fiscallizeon/clients/templates/clients/print_defaults_create_update.html` + `fiscallizeon/exams/templates/dashboard/exams/v2/exam_configs_form.html` | `fiscallizeon/clients/api/print_configs.py` (`ExamPrintConfigViewSet`) | Inicializar campo no state Vue do CRUD; `ModelSerializer` com camelCase automático. |
-| 2 | **Diagramar Caderno (Nova Experiência)** | `fiscallizeon/exams/templates/dashboard/exams/v2/exam_print_new.html` + componentes em `fiscallizeon/exams/components/diagram/diagram_layout/` (`diagram_layout_edit.html`, `diagram_layout_font.html`, `diagram_layout_list.js`, etc.) | `ExamPrintV2View` (`fiscallizeon/exams/views/exams.py`), `ExamPrintConfigUpdateApi` e `ExamPdfPreviewApi` (`fiscallizeon/exams/apis.py`) | Ativado por `user.client_has_new_diagram_experience == True`. Atualiza preview via `PATCH` + `GET pdf-preview`. |
-| 3 | **Diagramar Caderno (Experiência Legada)** | `fiscallizeon/exams/templates/dashboard/exams/v2/exam_print.html` + `exam_configs_form.html` | `ExamPrintV2View`, `ExamPrintConfigUpdateApi`, `ExamPdfPreviewApi` | Ativado por `user.client_has_new_diagram_experience == False`. Usa Vue 2 (`examPrintConfigObject`) + `PATCH`. |
-| 4 | **Imprimir Caderno (Avulso)** | `fiscallizeon/exams/templates/dashboard/exams/exam_list_new.html` + `fiscallizeon/exams/templates/dashboard/exams/includes/exam/print/modal_print.html` | `ExamPrintView` (`fiscallizeon/exams/views/exams.py`) | Submissão GET via form no modal + state Vue em `exam_list_new.html`. |
-| 5 | **Malotes de Aplicações** | `fiscallizeon/applications/templates/dashboard/applications/application_list_new.html` + `exam_configs_form.html` | `fiscallizeon/applications/api/exams_bag.py`, `fiscallizeon/omr/mockup_utils.py` (`print_mockup_exam`) | Atenção: `application_list_new.html` inclui `exam_configs_form.html` com `only_presets=True` e possui fluxo unitário e em lote (`selectedToManyBags`). |
-| 6 | **Malotes de Ensalamento (Distribuição)** | `fiscallizeon/distribution/templates/distribution/distribution_list.html` + `modal_print.html` | `fiscallizeon/distribution/api/exams_bag.py`, `distribution/tasks/export_exams_bag.py`, `fiscallizeon/omr/mockup_utils.py` | Quando `useCustomParams == 0`, usa `Exam.get_filters_to_print()`; quando customizado, envia `exam_params` JSON. |
+## 2. Mapa Ponta-a-Ponta: Onde Alterar em Features de Configuração / Diagramação / Impressão
 
-### 1.2 Arquivos Legados em Desuso (NÃO Alterar)
+Sempre que uma feature adicionar ou alterar um campo em `ExamPrintConfig` (ou no fluxo de impressão/malote), confira **todos os arquivos abaixo**:
 
-Conferido diretamente nas views (`fiscallizeon/applications/views.py` e `fiscallizeon/exams/views/exams.py`):
+### 2.1 Camadas de Backend, APIs e Renderização (Checklist Completo)
+
+| Camada | Arquivo Exato | O que verificar / alterar |
+|---|---|---|
+| **1. Model & Migration** | `fiscallizeon/clients/models.py` (`ExamPrintConfig`) + `fiscallizeon/clients/migrations/02XX_*.py` | Adicionar campo (preferir `null=True, blank=True, default=None` quando opcional para evitar backfill/lock). Conferir dependência no último *leaf* de `migrations/` e rodar `makemigrations --check --dry-run` + `migrate` local. |
+| **2. API Padrões de Impressão** | `fiscallizeon/clients/api/print_configs.py` (`ExamPrintConfigViewSet`) | Conferir `OutputSerializer`, `UpdateSerializer` e `SimplePrintConfigSerializer` (se precisar aparecer na listagem simplificada). Manter isolamento por `client`. |
+| **3. API Diagramação** | `fiscallizeon/exams/apis.py` (`ExamPrintConfigUpdateApi`, `ExamPdfPreviewApi`) | Adicionar campo no `BaseSerializer` e em `InputSerializer.update()`. Conferir se `ExamPdfPreviewApi` (usa `using('default')`) propaga o filtro corretamente. |
+| **4. Query string de Impressão** | `fiscallizeon/exams/models.py` (`Exam.get_filters_to_print()`) | Incluir a chave no dicionário retornado. **Importante:** se o valor for `None`, serializar como `''` (senão `urlencode()` gera `chave=None`). |
+| **5. Views de Diagramação e Impressão** | `fiscallizeon/exams/views/exams.py` (`ExamPrintV2View`, `ExamPrintView`) | • `ExamPrintV2View.get_context_data()`: expor chave camelCase em `exam_print_config_data` (JSON inicial do Diagramador).<br>• `ExamPrintView.get_context_data()`: ler `self.request.GET.get(..., default)` **e também inicializar no bloco `except Exception:`** de fallback! |
+| **6. APIs de Malotes** | `fiscallizeon/applications/api/exams_bag.py` e `fiscallizeon/distribution/api/exams_bag.py` | Repassar `'campo_snake': raw_exam_params.get('campoCamel', default)` em `exam_params` mantendo **sempre** o default explícito no `.get(...)` igual aos campos irmãos. |
+| **7. Geração Offline de Malotes (OMR)** | `fiscallizeon/omr/mockup_utils.py` (`print_mockup_exam()`) | Ler `print_params.get('campo_snake', default)` e injetar no `context` de `exam_print.html` usando os **mesmos helpers puros** de `ExamPrintView` (sem duplicar lógica). |
+| **8. Template de Impressão / PDF** | `fiscallizeon/exams/templates/dashboard/exams/exam_print.html` + `includes/exam/{not_separate,separate_subjects,separate_category}.html` | • Regras CSS dentro de `@media print` (e fora, se necessário) preservando `TestExamPrintFontCascade` e fórmulas (`.katex`, `.MathJax`).<br>• Injetar no `printConfig` do Vue de `exam_print.html` se for config usada nos templates de questão. |
+| **9. Testes Automatizados** | `clients/tests/test_print_configs_api.py`, `exams/tests/`, `omr/tests/test_print_mockup_exam_ordering.py` | Cobrir: `ExamPrintConfigViewSet`, `ExamPrintConfigUpdateApi`, `get_filters_to_print()`, `ExamPrintView`, `ExamPrintV2View`, `exams_bag` (`applications` e `distribution`), `print_mockup_exam()` e renderização de templates/CSS. |
+
+### 2.2 Todos os 6 Fluxos Ativos de Frontend (Onde Exibir, Inicializar e Enviar)
+
+Ao mexer em configurações de impressão/diagramação, verifique **todos os 6 fluxos ativos** — é muito comum esquecer o state inicial (`examPrintConfigObject`) em telas de listagem/malote:
+
+| # | Fluxo Ativo | Arquivos a Alterar / Conferir | O que NÃO esquecer em cada arquivo |
+|---|---|---|---|
+| **1** | **Padrões de Impressão (CRUD)** | `fiscallizeon/clients/templates/clients/print_defaults_create_update.html` + `fiscallizeon/exams/templates/dashboard/exams/v2/exam_configs_form.html` | Inicializar a chave em `examPrintConfig` (Vue) no `print_defaults_create_update.html` e adicionar o controle no `exam_configs_form.html`. |
+| **2** | **Diagramar Caderno (Novo - Alpine)** | `fiscallizeon/exams/templates/dashboard/exams/v2/exam_print_new.html` → `fiscallizeon/exams/components/diagram/diagram_layout/diagram_layout_*.html` + `diagram_layout_list.js` | • UI no componente parcial correto (`diagram_layout_font.html`, `diagram_layout_alternatives.html`, etc.).<br>• Em `diagram_layout_list.js`: adicionar em `examPrintConfig` (default), em `sectionFieldsMap.<secao>` (bolinha laranja), tratar fallback em `applyRemotePrintConfig()` e enviar no `body` do `PATCH` em `saveLayoutSettings()`. |
+| **3** | **Diagramar Caderno (Legado - Vue 2)** | `fiscallizeon/exams/templates/dashboard/exams/v2/exam_print.html` + `exam_configs_form.html` | • Inicializar em `examPrintConfigObject` a partir de `object.exam_print_config.<campo>`.<br>• Enviar no `PATCH` dentro de `handleSubmitExamPrintConfig()`.<br>• No `exam_configs_form.html`, botões `<label class="btn">` **precisam** de `<input type="radio">` interno para disparar `@change` do `<form>` e habilitar o botão **Salvar**! |
+| **4** | **Imprimir Caderno (Avulso)** | `fiscallizeon/exams/templates/dashboard/exams/exam_list_new.html` + `fiscallizeon/exams/templates/dashboard/exams/includes/exam/print/modal_print.html` | • Inicializar em `examPrintConfigObject` no `exam_list_new.html`.<br>• No `modal_print.html`, manter `<input name="campo_snake">` compatível com submit `GET` do form **e** `@click` sincronizando o state Vue `examPrintConfig`. |
+| **5** | **Malotes de Aplicações** | `fiscallizeon/applications/templates/dashboard/applications/application_list_new.html` + `exam_configs_form.html` | • Inicializar em `examPrintConfigObject` no `application_list_new.html` (atende unitário e em lote `selectedToManyBags`).<br>• Conferir se o controle fica visível quando `exam_configs_form.html` é incluído com `only_presets=True`! |
+| **6** | **Malotes de Ensalamento** | `fiscallizeon/distribution/templates/distribution/distribution_list.html` + `modal_print.html` | • Inicializar em `examPrintConfigObject` no `distribution_list.html` (reutiliza `modal_print.html`).<br>• Quando `useCustomParams == 0`, usa `Exam.get_filters_to_print()`; quando customizado, envia `exam_params` JSON. |
+
+### 2.3 Arquivos Legados em Desuso (NÃO Alterar)
+
+Confirmados nas views (`fiscallizeon/applications/views.py` e `fiscallizeon/exams/views/exams.py`):
 - `fiscallizeon/applications/templates/dashboard/applications/application_list.html` → substituído por `application_list_new.html` (`views.py:375`).
 - `fiscallizeon/exams/templates/dashboard/exams/v2/exam_print_old.html` → substituído por `v2/exam_print_new.html` e `v2/exam_print.html` (`ExamPrintV2View`, `views.py:4917-4919`).
-- `fiscallizeon/exams/templates/dashboard/exams/reviews.html` → não participa do fluxo de impressão.
+- `fiscallizeon/exams/templates/dashboard/exams/reviews.html` → não gera impressão.
 
-> [!IMPORTANT]
-> Se um `grep` encontrar um arquivo legado parecido com o ativo, confirme primeiro em `views.py` e `urls.py` se ele ainda é renderizado antes de incluí-lo na spec. Alterar arquivo morto gera ruído na revisão do PR (armadilha vista na `CU-86ak8t23v`).
+### 2.4 Não-Objetivos Padrão (Separar Explicitamente na `proposal.md`)
 
-### 1.3 Separação de Escopo (Não-Objetivos Obrigatórios)
-
-Deixe explícito em **Não-objetivos** da `proposal.md`:
-- **Prova online / App do aluno (`/api/v3/`, `lize-student`):** não tocar quando a demanda for de impressão/diagramação.
+- **Prova online / App do aluno (`/api/v3/`, `lize-student`):** não alterar quando a task for de impressão/diagramação.
 - **Migração de shell:** não migrar telas legadas (`print_defaults_create_update.html`, `v2/exam_print.html`, `modal_print.html`) para `redesign/base_component.html` em ajustes incrementais.
-- **`ExamHomeworkPrintView`:** só entra se a task mencionar lista de exercícios / homework explicitamente.
-- **Controles extras não pedidos na task:** ex.: em `CU-86ak8vemv`, a task pediu **apenas** tamanho de fonte independente para alternativas — não criar seletor de tipo de fonte independente sem solicitação explícita.
+- **`ExamHomeworkPrintView`:** só incluir se a task pedir lista de exercícios / homework explicitamente.
+- **Não alterar o campo irmão original nem adicionar controles não pedidos:** se a task pede uma opção nova (ex.: tamanho só das alternativas), não mexa em validações/UX do campo original (enunciado) nem invente controles extras (ex.: tipo de fonte independente).
 
 ---
 
-## 2. UI, Design e Reatividade Frontend (Armadilhas Recorrentes)
+## 3. Armadilhas Técnicas Recorrentes na Implementação
 
-### 2.1 Inspecionar Accordions e Componentes Já Existentes Antes de Criar Mockup
+### 3.1 Padrões de Código e Simetria (`AGENTS.md`)
 
-Antes de desenhar referência HTML ou definir onde um controle novo entra no Diagramar novo, leia `fiscallizeon/exams/components/diagram/diagram_layout/diagram_layout_edit.html` e confira os accordions existentes:
-- `Estrutura` (`diagram_layout_structure`)
-- `Espaçamentos e Margens` (`diagram_layout_spacing`)
-- `Fonte` (`diagram_layout_font`)
-- `Exibição de informações` (`diagram_layout_info`)
-- `Presets do cabeçalho da questão` (`diagram_layout_question_header`)
-- `Layout de alternativas` (`diagram_layout_alternatives`)
-- `Impressão` (`diagram_layout_print`)
-- `Aplicação em massa` (`diagram_layout_apply`)
+- **Defaults explícitos sempre:** em `exams_bag.py`, `mockup_utils.py` e `ExamPrintView`, todas as leituras `.get(...)` de dicionários/params devem declarar o 2º argumento explícito igual às linhas vizinhas (`.get('chave', None)` ou `.get('chave', 0)`).
+- **Helper puro compartilhado vs duplicação:** lógica compartilhada entre `ExamPrintView` e `omr/mockup_utils.py` deve ficar em módulo dedicado (ex.: `fiscallizeon/clients/print_fonts.py`), nunca copiada nos dois arquivos.
+- **Constantes e imports:** constantes em `constants.py` do app ou no model; imports sempre no topo do arquivo; evitar `.get()` solto em queries sujeitas a duplicidade multi-tenant (preferir `.filter(...).order_by(...).first()`).
+- **Primary vs Réplicas:** escrita sempre no primary; `ExamPdfPreviewApi` já lê com `Exam.objects.using('default')` para evitar lag de réplica logo após `PATCH`.
 
-Avalie com o usuário se o campo pertence a um accordion existente (ex.: tipografia em `Fonte` vs estilo visual de alternativas em `Layout de alternativas`).
+### 3.2 Accordions, Formulários e Reatividade (Alpine.js & Vue 2)
 
-### 2.2 Diagramação Antiga (`v2/exam_print.html`): Botões Radio e Estado do Botão "Salvar"
+- **Accordions existentes em `diagram_layout_edit.html`:** `Estrutura`, `Espaçamentos e Margens`, `Fonte`, `Exibição de informações`, `Presets do cabeçalho da questão`, `Layout de alternativas`, `Impressão`, `Aplicação em massa`.
+- **Novo Diagramar (Alpine.js):**
+  - JS sempre em arquivo `.js` separado (`diagram_layout_list.js`), nunca inline.
+  - Em `<input type="number" x-model.number="...">`, apagar o campo gera `""` ou `NaN`: normalize no `@input` e antes do `PATCH` em `saveLayoutSettings()` para `null`.
+  - Não colocar `min="8"` no `<input>` de fonte quando o campo também aceita códigos enum `0–7` herdados de Padrões de Impressão (bloquearia o submit do `<form>`).
+- **Diagramar Legado (`v2/exam_print.html`, Vue 2):**
+  - Botões `<label class="btn">` precisam de `<input type="radio">` interno para disparar `@change` do `<form>` e habilitar **Salvar**.
+- **Erro silencioso no Preview (`diagram_preview.js`):**
+  - Em `saveAndRefresh()`, se `saveLayoutSettings()` falhar (`400`/`500`), o toast dura só `2s` e o `loadPdfPreview()` ainda é disparado com os dados antigos do banco — sempre confira Network/banco se parecer que salvou sem efeito.
 
-> **Lição direta da `CU-86ak8t23v`:** O botão **Salvar** na diagramação legada (`v2/exam_print.html`) só é habilitado quando `handleExamPrintConfigEditStatus()` é disparado pelo `@change` do `<form v-show="kind === 'general'">`.
+### 3.3 Impressão (`exam_print.html`) e Paridade Visual com Conteúdo Real
 
-- Ao adicionar botões de opção em `exam_configs_form.html` usando `<label class="btn ...">`, **inclua `<input type="radio">` real dentro do `<label>`** (não use apenas `@click` no `<label>`), senão o evento `@change` do `<form>` não dispara e o usuário não consegue clicar em **Salvar**.
-- Garanta também em `v2/exam_print.html`:
-  1. Inicializar o campo em `examPrintConfigObject` (lendo de `{{ object.exam_print_config.<campo>|... }}`).
-  2. Enviar o campo no body do `PATCH` em `handleSubmitExamPrintConfig()`.
-
-### 2.3 Diagramação Nova (Alpine.js): `x-model.number`, `sectionFieldsMap` e `min` HTML
-
-- **Limpeza de input apagado:** No Alpine.js, apagar um `<input type="number" x-model.number="...">` transforma o valor em `""` ou `NaN`. Trate no `@input` e sanitize antes do `PATCH` em `diagram_layout_list.js` convertendo `""` / `undefined` / `NaN` para `null`.
-- **Bolinha laranja de seção modificada (`modifiedSections`):** Inclua o novo campo no array correspondente em `sectionFieldsMap` dentro de `diagram_layout_list.js` (ex.: `sectionFieldsMap.font`), e faça fallback seguro em `applyRemotePrintConfig()` caso o JSON remoto não traga a chave.
-- **Sem `min="8"` no `<input>` de fonte do Diagramar:** `ExamPrintConfig` aceita códigos enum `0–7` quando um Padrão de Impressão é aplicado ao caderno (`0 = SIZE_12`, `5 = SIZE_8`, `7 = SIZE_11`, etc.). Colocar `min="8"` no HTML faria o navegador bloquear o submit do formulário.
-- **JS sempre separado:** Todo JavaScript de `django-components` fica em arquivo `.js` próprio (`diagram_layout_list.js`), nunca inline em HTML.
-
-### 2.4 `modal_print.html` e `exam_configs_form.html`
-
-- **`modal_print.html` (Imprimir caderno e Malote de ensalamento):** precisa funcionar tanto com state Vue (`examPrintConfig.*` via `@click`) quanto com submissão HTTP `GET` tradicional (`<input type="radio" name="...">`, usando `value=""` para opção nula/padrão).
-- **`exam_configs_form.html` com `only_presets=True`:** conferir se a seção onde o controle foi inserido continua visível nos **Malotes de Aplicações** (`application_list_new.html`), onde `only_presets=True` oculta controles específicos.
-
----
-
-## 3. Backend, Padrões do Projeto e Template de Impressão (`exam_print.html`)
-
-### 3.0 Seguir Estritamente os Padrões Existentes nos Arquivos Alterados
-
-> **Regra de consistência:** Antes de escrever ou gerar tarefas na spec, observe o padrão exato já praticado nas linhas vizinhas de cada arquivo e mantenha 100% de simetria (evita comentários de revisão e comportamentos inesperados).
-
-- **Valores padrão explícitos em dicionários e query params:** Em arquivos como `applications/api/exams_bag.py`, `distribution/api/exams_bag.py`, `omr/mockup_utils.py` e `ExamPrintView` (`exams/views/exams.py`), **todas** as leituras de `raw_exam_params.get(...)`, `print_params.get(...)` e `request.GET.get(...)` declaram o valor padrão explícito no 2º argumento (ex.: `.get('alternativesFontSize', None)` ou `.get('fontSize', 0)`). Nunca omita o default quando os demais campos do bloco usam default explícito.
-- **Reutilização e organização do código (`AGENTS.md`):**
-  - Funções puras/helpers ficam em módulos dedicados (`utils.py`, `print_fonts.py`), não duplicadas em views/tasks nem misturadas em `services/`.
-  - Constantes ficam em `constants.py` do app ou no model correspondente (não soltas em views/serializers).
-  - Imports sempre no topo do arquivo (nunca dentro de funções).
-  - Evite `.get()` solto em querysets sujeitos a duplicidade por tenant/histórico; prefira `.filter(...).order_by(...).first()`.
-- **Simetria de nomenclatura e estado no Frontend:** Se o arquivo usa camelCase no JSON/Vue/Alpine (`alternativesFontSize`) e snake_case no Django/query string (`alternatives_font_size`), siga exatamente o mapeamento já adotado pelos campos irmãos (`fontSize` ↔ `font_size`, `headerFormat` ↔ `header_full`).
-
-### 3.1 Cuidado Crítico com `0` vs `None` (`ExamPrintConfig.FONT_SIZES`)
-
-Em `fiscallizeon/clients/models.py`:
-- `FONT_SIZES`: `SIZE_12 = 0` (`15pt` no padrão novo), `SIZE_14 = 1` (`17pt`), `SIZE_18 = 2` (`23pt`), `SIZE_22 = 3` (`26pt`), `SIZE_32 = 4` (`38pt`), `SIZE_8 = 5` (`10pt`), `SIZE_10 = 6` (`12pt`), `SIZE_11 = 7` (`13pt`).
-- **Nunca faça `if value:` para checar presença do campo**, pois `0` é falsy em Python/JS e representa `SIZE_12` explícito! Sempre use `is not None` / `!== null`.
-- **Em `Exam.get_filters_to_print()` (`fiscallizeon/exams/models.py`):** quando o campo opcional for `None`, serialize como `''` (string vazia) — caso contrário `urlencode()` gera `campo=None` na URL de impressão.
-- **Resolução centralizada:** mantenha a lógica pura em `fiscallizeon/clients/print_fonts.py` (`resolve_print_font_size()`), reutilizada por `ExamPrintView` e `omr/mockup_utils.py`, evitando duplicação.
-
-### 3.2 CSS em `fiscallizeon/exams/templates/dashboard/exams/exam_print.html`
-
-- **Preservar `TestExamPrintFontCascade`:** não quebre os seletores existentes de `.question` (`.question *:not(.katex *):not(.MathJax *)` quando `font_size_explicit` e `.question > *:not(.katex *):not(.MathJax *)` quando padrão).
-- **Ordem e especificidade (espelho 1:1 da regra da questão):** adicione overrides específicos (ex.: `.question .alternatives *:not(.katex *):not(.MathJax *)` quando explícito e `.question .alternatives > *:not(.katex *):not(.MathJax *)` quando `0` não-explícito) **logo após** a regra base de `.question` dentro de `@media print`. Importante: mantenha exatamente os mesmos `:not(.katex *):not(.MathJax *)` usados na regra base de `.question` — se você excluir `.MathJax` diferente do que a regra da questão faz, `24 x 24` (enunciado e alternativas iguais) diverge de `24 x vazio` porque `.question *` trava `mjx-container.MathJax` em `100%` enquanto o outro aplicaria `120%`.
-- **Elementos auxiliares:** lembre de ajustar marcadores relacionados (ex.: `.question .alternatives span.question-number` para a bolinha da letra da alternativa acompanhar a proporção).
-
-### 3.3 Banco Primary vs Réplicas e Permissões
-
-- Endpoints de escrita (`ExamPrintConfigViewSet`, `ExamPrintConfigUpdateApi`) gravam no primary (`default`) e validam tenant (`Client`) + `permission_classes` canônicas (`CheckHasPermissionAPI`, `IsCoordinationMember`, `IsTeacherSubject`).
-- `ExamPdfPreviewApi` já consulta `Exam.objects.using('default')` para evitar inconsistência por lag de réplica logo após `PATCH`.
+- **Preservar `TestExamPrintFontCascade`:** não altere os seletores existentes da regra base `.question`.
+- **Paridade 1:1 com a regra original (inclusive `0` e fórmulas):**
+  - Quando uma nova opção complementa ou herda da opção original, ela deve seguir **exatamente** as mesmas regras da opção original — incluindo valores especiais (ex.: `0` não-explícito com seletor `>`) e exatamente os mesmos seletores de exclusão (`:not(.katex *):not(.MathJax *)`).
+  - Se o seletor novo divergir do seletor base em relação a `.MathJax` / `.katex`, o caso **"campo preenchido igual ao pai"** (`24 × 24`) vai renderizar diferente do caso **"campo em branco / herdado"** (`24 × vazio`) em questões com fórmulas!
+- **Marcadores e elementos auxiliares:** lembrar de verificar elementos acoplados (ex.: `.question .alternatives span.question-number` para o círculo `A..E` acompanhar o tamanho configurado).
+- **Cuidado com `0` vs `None`:** nunca usar `if valor:` para checar presença de campo inteiro opcional onde `0` é válido (`is not None` / `!== null`).
 
 ---
 
 ## 4. Troubleshooting Recorrente de Ambiente Local
 
-### 4.1 `.env` com `DEBUG=False` (JS Antigo Carregado do CDN de Staging!)
+### 4.1 `.env` com `DEBUG=False` (JS Antigo Carregado do CDN de Staging)
 
-> **Armadilha clássica no desenvolvimento local de `django-components` e arquivos estáticos!**
+- **Sintoma:** você vê o **HTML novo** do componente na tela (ex.: campo novo aparece no Diagramar), mas ao salvar o valor **não é enviado/persistido** no banco (ou dá erro de função ausente no console).
+- **Causa:** em `fiscallizeon/settings.py`, com `DEBUG=False`, `STATIC_URL` aponta para `https://fiscallizeremote.nyc3.cdn.digitaloceanspaces.com/fiscallizeremote/static_staging/` e `COMPONENTS` desativa `reload_on_file_change`. O Django serve o `.html` local, mas o browser baixa o `.js` (ex.: `diagram_layout_list.js`) do **CDN de staging**.
+- **Solução:** ajustar `DEBUG=True` no `.env` *(nunca commitar `.env`)*, reiniciar o `runserver` e dar **hard refresh** (`Ctrl+Shift+R`).
 
-- **Sintoma:** Você abre a tela local (ex.: Nova Diagramação), **vê** o HTML novo do componente na tela (ex.: o campo novo aparece), mas ao preencher e clicar em **Salvar e visualizar**, o valor **não é salvo** no banco (ou dispara erro de função inexistente no console).
-- **Por quê:** No `fiscallizeon/settings.py`:
-  - Quando `DEBUG=False`, `STATIC_URL` aponta para `https://fiscallizeremote.nyc3.cdn.digitaloceanspaces.com/fiscallizeremote/static_staging/`.
-  - `COMPONENTS` (`ComponentsSettings`) usa `reload_on_template_change=DEBUG`, `reload_on_file_change=DEBUG` e `template_cache_size=0 if DEBUG else 128`.
-  - Com isso, o Django lê o template `.html` do disco local, mas o `<script>` do componente (ex.: `diagram_layout_list.js`) é baixado pelo navegador direto do **CDN de staging**, sem as alterações locais!
-- **Como corrigir localmente:**
-  1. Defina `DEBUG=True` no `.env` na raiz do `lizeedu` *(nunca commitar `.env`)*.
-  2. Reinicie o `runserver`.
-  3. Faça **hard refresh** (`Ctrl+Shift+R`) no navegador para limpar o cache do `.js`.
+### 4.2 Migration Aplicada Apenas no Banco de Testes (`pytest --reuse-db`)
 
-### 4.2 Migration Aplicada Apenas no Banco de Testes (`--reuse-db`)
-
-- **Sintoma:** Os testes no `pytest` passam normalmente, mas ao testar no navegador local ocorre erro `500` (`UndefinedColumn`) ou os dados não persistem.
-- **Por quê:** `pytest ... --reuse-db` aplica migrations no banco de testes, **não** no banco local usado pelo `runserver`.
-- **Como corrigir:**
-  1. Confira o status: `source venv/bin/activate && python manage.py showmigrations <app> | tail -n 10`.
-  2. Aplique no banco local: `source venv/bin/activate && python manage.py migrate <app>`.
-  3. Ao voltar para outras branches depois, consulte a regra de **Schema Drift** no `.ai_qa_acervo/AGENTS.md` (use `/qa-limpar-coluna-residual` se houver resíduo).
+- **Sintoma:** testes passam no `pytest`, mas no navegador local ocorre erro `500` (`UndefinedColumn`) ou campo não salva.
+- **Causa:** `--reuse-db` migra apenas o banco de testes, não o banco local do `runserver`.
+- **Solução:** conferir `python manage.py showmigrations <app> | tail -n 10` e rodar `python manage.py migrate <app>`. (Ao trocar de branch com resíduo de outras features, seguir a regra de *Schema Drift* em `.ai_qa_acervo/AGENTS.md`.)
 
 ### 4.3 Preview de PDF Local (`ExamPdfPreviewApi`)
 
-- O preview da Diagramação usa `print_to_file(..., local=True)` apontando para `LOCAL_PRINTING_SERVICE_BASE_URL` (no `.env`: `http://127.0.0.1:8080`) que acessa `K8S_FISCALLIZE_SERVICE_URL` (`http://127.0.0.1:8000`).
-- Se o preview falhar ou ficar em erro, verifique se o serviço local de impressão está rodando (`./.ai_qa_acervo/scripts/start-pdf-service.sh`) e se `runserver` + `celery` estão ativos.
+- `print_to_file(..., local=True)` usa `LOCAL_PRINTING_SERVICE_BASE_URL` (`http://127.0.0.1:8080`) chamando `K8S_FISCALLIZE_SERVICE_URL` (`http://127.0.0.1:8000`). Confirme que `./.ai_qa_acervo/scripts/start-pdf-service.sh`, `runserver` e `celery` estão ativos.
 
-### 4.4 Teste Visual de Tamanhos de Fonte no Novo Diagramar
+### 4.4 Checklist Rápido de Smoke Visual no Preview
 
-- Em cadernos antigos, `font_size` costuma estar salvo como código `0–7` (ex.: `7` = `SIZE_11` = `13pt`, `0` = `SIZE_12` = `15pt`), enquanto números `>= 8` digitados manualmente no campo do Diagramar são interpretados em `pt` direto (`12` = `12pt`).
-- Diferenças de `13pt` para `12pt` são sutis no PDF; ao fazer smoke test visual, teste também valores contrastantes (ex.: `8` ou `22`), além de validar o estado em branco (`null`, "Igual ao enunciado").
+Sempre validar **com questões reais (texto + MathJax/KaTeX)**:
+1. **Padrão vazio vs valor igual ao padrão (`0 × vazio` vs `0 × 0`):** resultado idêntico.
+2. **Valor explícito igual (`N × vazio` vs `N × N`, ex.: `24 × vazio` vs `24 × 24`):** resultado idêntico em texto, marcadores e fórmulas.
+3. **Valores distintos contrastantes (ex.: `5 × 15` ou `8 × 22`):** verificar que enunciado, marcadores e conteúdo (texto e fórmulas) obedecem isoladamente cada configuração.
 
 ---
 
 ## 5. Checklist Rápido Antes de Abrir o PR
 
-- [ ] Todos os **6 fluxos ativos** aplicáveis foram revisados e testados (sem tocar arquivos mortos).
-- [ ] Arquivos de teste nomeados `test_*.py` dentro de `fiscallizeon/{app}/tests/` (arquivos `tests.py` são ignorados pelo pytest), usando `CustomTransactionTestCase` + `mixer.blend()` e docstrings em português.
-- [ ] Cobertura de happy path e bordas (`None`, `""`, `0`, valores inválidos, isolamento multi-tenant `Client`).
-- [ ] `source venv/bin/activate && python manage.py makemigrations --check --dry-run` sem pendências.
+- [ ] `grep` do campo irmão revisado e todos os **6 fluxos ativos** + **malotes/OMR** cobertos (sem arquivos mortos).
+- [ ] Arquivos de teste iniciando com `test_*.py` em `fiscallizeon/{app}/tests/` (`CustomTransactionTestCase` + `mixer.blend()`, docstrings em português), cobrindo happy path, bordas (`None`, `""`, `0`, negativos) e multi-tenant (`Client`).
+- [ ] `source venv/bin/activate && python manage.py makemigrations --check --dry-run` sem pendências (e migration auditada).
 - [ ] Ruff (`ruff check --fix`, `ruff format`) limpo.
 - [ ] `./scripts/dev/predeploy.sh --no-tty` aprovado (gate 90% diff-cov).
 - [ ] `.github/PULL_REQUEST_TEMPLATE.md` preenchido com ID da task ClickUp (`CU-...`).
