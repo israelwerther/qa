@@ -82,7 +82,19 @@ Avalie com o usuário se o campo pertence a um accordion existente (ex.: tipogra
 
 ---
 
-## 3. Backend, Tipografia e Template de Impressão (`exam_print.html`)
+## 3. Backend, Padrões do Projeto e Template de Impressão (`exam_print.html`)
+
+### 3.0 Seguir Estritamente os Padrões Existentes nos Arquivos Alterados
+
+> **Regra de consistência:** Antes de escrever ou gerar tarefas na spec, observe o padrão exato já praticado nas linhas vizinhas de cada arquivo e mantenha 100% de simetria (evita comentários de revisão e comportamentos inesperados).
+
+- **Valores padrão explícitos em dicionários e query params:** Em arquivos como `applications/api/exams_bag.py`, `distribution/api/exams_bag.py`, `omr/mockup_utils.py` e `ExamPrintView` (`exams/views/exams.py`), **todas** as leituras de `raw_exam_params.get(...)`, `print_params.get(...)` e `request.GET.get(...)` declaram o valor padrão explícito no 2º argumento (ex.: `.get('alternativesFontSize', None)` ou `.get('fontSize', 0)`). Nunca omita o default quando os demais campos do bloco usam default explícito.
+- **Reutilização e organização do código (`AGENTS.md`):**
+  - Funções puras/helpers ficam em módulos dedicados (`utils.py`, `print_fonts.py`), não duplicadas em views/tasks nem misturadas em `services/`.
+  - Constantes ficam em `constants.py` do app ou no model correspondente (não soltas em views/serializers).
+  - Imports sempre no topo do arquivo (nunca dentro de funções).
+  - Evite `.get()` solto em querysets sujeitos a duplicidade por tenant/histórico; prefira `.filter(...).order_by(...).first()`.
+- **Simetria de nomenclatura e estado no Frontend:** Se o arquivo usa camelCase no JSON/Vue/Alpine (`alternativesFontSize`) e snake_case no Django/query string (`alternatives_font_size`), siga exatamente o mapeamento já adotado pelos campos irmãos (`fontSize` ↔ `font_size`, `headerFormat` ↔ `header_full`).
 
 ### 3.1 Cuidado Crítico com `0` vs `None` (`ExamPrintConfig.FONT_SIZES`)
 
@@ -95,7 +107,7 @@ Em `fiscallizeon/clients/models.py`:
 ### 3.2 CSS em `fiscallizeon/exams/templates/dashboard/exams/exam_print.html`
 
 - **Preservar `TestExamPrintFontCascade`:** não quebre os seletores existentes de `.question` (`.question *:not(.katex *):not(.MathJax *)` quando `font_size_explicit` e `.question > *:not(.katex *):not(.MathJax *)` quando padrão).
-- **Ordem e especificidade:** adicione overrides específicos (ex.: `.question .alternatives *:not(.katex *):not(.MathJax *)`) **logo após** a regra base de `.question` dentro de `@media print`, mantendo exclusão de fórmulas (`.katex *`, `.MathJax *`).
+- **Ordem e especificidade (espelho 1:1 da regra da questão):** adicione overrides específicos (ex.: `.question .alternatives *:not(.katex *):not(.MathJax *)` quando explícito e `.question .alternatives > *:not(.katex *):not(.MathJax *)` quando `0` não-explícito) **logo após** a regra base de `.question` dentro de `@media print`. Importante: mantenha exatamente os mesmos `:not(.katex *):not(.MathJax *)` usados na regra base de `.question` — se você excluir `.MathJax` diferente do que a regra da questão faz, `24 x 24` (enunciado e alternativas iguais) diverge de `24 x vazio` porque `.question *` trava `mjx-container.MathJax` em `100%` enquanto o outro aplicaria `120%`.
 - **Elementos auxiliares:** lembre de ajustar marcadores relacionados (ex.: `.question .alternatives span.question-number` para a bolinha da letra da alternativa acompanhar a proporção).
 
 ### 3.3 Banco Primary vs Réplicas e Permissões
