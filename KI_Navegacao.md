@@ -92,3 +92,24 @@ Detalhe de seletores DOM e ações da tela de feedbacks: `.ai_qa_acervo/docs/tes
 1. **Configurações → Provas → Padrões de impressão** → criar/editar padrão → seção *"Estilo Visual de Questão, Disciplina e Área"* (presets + cor + ajustes granulares).
 2. **Instrumentos Avaliativos → Visualizar** (`/provas/<uuid>/visualizar`) → **Usar modelo** no Diagramador (`/provas/<uuid>/v2/diagramacao/`).
 3. **Impressão** (`/provas/<uuid>/v2/imprimir/`) e malotes (`/aplicacoes/`, `/distribuicao/`) → herdam o estilo configurado.
+
+---
+
+## 📅 Menu: Calendário
+
+> **Status:** Registrado a partir da task ClickUp `CU-86ak8z6uv` / branch `feat/conexao-calendario-eventos-CU-86ak8z6uv` — detalhe em `.ai_qa_acervo/docs/tests/usability/calendar_index.md`.
+
+| Rótulo Real na UI (Texto do link) | Ação / Destino Lógico | Observações |
+|-----------------------------------|-----------------------|-------------|
+| **Calendário** | Módulo de eventos e prazos (`/calendario/`). | Visível apenas com `user.client_has_calendar` **e** `calendar.view_calendarevent` (sidebar de coordenação e professor). |
+| **Datas** / **Eventos** | Alterna grade mensal e linha do tempo no header do módulo. | Query `?view=datas` / `?view=eventos`; preserva `year` e `month`. |
+| **Adicionar evento** | Abre o drawer de evento manual (canto superior da página). | Não fica dentro de `#calendar-module-header`; requer `add_calendarevent`. |
+
+**Rotas da API v2 (feed unificado):**
+- `GET /api/v2/calendar/month/?year=&month=` — feed mensal + `event_count` (`api2:calendar-month-feed`)
+- `GET /api/v2/calendar/timeline/?year=&month=&limit=&offset=` — timeline paginada (`api2:calendar-timeline-feed`)
+- `GET /api/v2/calendar/filter-options/?kind=exam&q=` — busca remota de cadernos (`api2:calendar-filter-options`)
+- `GET /api/v2/calendar/deadline-groups/?date=&deadline_type=` — popover “Ver cadernos” (`api2:calendar-deadline-groups`)
+- `GET /api/v2/calendar/deadlines/<exam_uuid>/<deadline_type>/` — modal read-only (`api2:calendar-deadline-detail`)
+
+**Deep link de prazo:** `/calendario/?view=eventos&year=YYYY&month=MM&event=<exam_uuid>:<deadline_type>` (manual continua `?event=<uuid>`).
