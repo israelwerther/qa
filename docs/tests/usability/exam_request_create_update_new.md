@@ -84,13 +84,25 @@ exam = mixer.blend(Exam, coordinations=[coordination], base_text_location=Exam.S
 - **Valores esperados:** `0`, `1`, `2`, `3`, `4`; o detalhe do caderno deve devolver `base_text_location` numérico.
 - **Inicialização Vue:** `base_text_location: {% if object %}{{ object.base_text_location|default:0 }}{% else %}0{% endif %}` no objeto `exam` do Vue.
 
+### Textos-base da solicitação (PAS — CU-86ak8uxku)
+
+- **Bloco de abertura:** botão **"Textos-base da solicitação"** na metade direita do modal `#modalRequestQuestionTeacher`, com `v-if="exam.is_pas_assessment"`. Em não-PAS o bloco não é renderizado.
+- **Drawer:** root `v-if="showRequestBaseTextDrawer"`, `role="dialog"`, `aria-modal="true"` (z-index 1060), aberto por `openRequestBaseTextDrawer()` e fechado por `closeRequestBaseTextDrawer`.
+- **Cadastro/edição:** `#request-base-text-title` (máx. 100), `#request-base-text-content` (textarea que vira TinyMCE `request-base-text-content`); botões **"Salvar texto"** / **"Salvar alterações"** / **"Voltar para a lista"**.
+- **Lista e busca:** `input[type="search"][placeholder="Buscar texto por título"]` com `@input.debounce.800ms="searchRequestBaseTexts()"`; cards `v-for="baseText in requestBaseTexts"` com `tw-truncate` + `title`.
+- **Seleção:** card selecionado usa `tw-border-[#FF6900] tw-bg-[#FFF7ED]`; botões **"Adicionar à solicitação"** / **"Remover da solicitação"** (`toggleRequestBaseText`); contador `v-text="selectedRequestBaseTextIds.length"`.
+- **Editar/excluir:** `button[aria-label="Editar texto-base"]` (`editRequestBaseText`) e `button[aria-label="Excluir texto-base"]` (`deleteRequestBaseText`, `:disabled="!baseText.can_delete"`); aviso âmbar quando `can_delete=false`; confirmação SweetAlert ao editar texto vinculado.
+- **Payload:** em PAS, o create/update da solicitação inclui `base_texts: selectedRequestBaseTextIds` e `new_base_text` (apenas se título + conteúdo preenchidos).
+
 ## 4. API Interception & Fixtures (rotas e entidades críticas)
 
 - `GET /provas/api/prova/<uuid>/` → detalhe com `base_text_location`.
 - `POST /provas/api/prova/` → cria caderno; body inclui `base_text_location: 4`.
 - `PUT/PATCH /provas/api/prova/<uuid>/` → atualiza `base_text_location`.
 - **Entidades para render:** `Exam`, `SchoolCoordination`, `Unity`, `Grade`, `Subject`, `TeacherSubject`, `ExamHeader`.
-- **Campos correlatos:** `category` (`0=Exam`, `1=Homework`), `base_text_location`, `random_questions`, `random_alternatives`, `group_discursive_questions_at_end`, `related_subjects`.
+- **Campos correlatos:** `category` (`0=Exam`, `1=Homework`), `base_text_location`, `random_questions`, `random_alternatives`, `group_discursive_questions_at_end`, `related_subjects`, `base_texts`, `new_base_text`.
+- **Textos-base PAS:** `GET/POST /questoes/api/texto_base/listar/adicionar/` (`questions:base_text_list_create`) e `PATCH/DELETE /questoes/api/texto_base/editar/remover/<uuid>/` (`questions:base_text_retrive_update_destroy`).
+- **Gate PAS no serializer:** `is_pas_assessment` (boolean, write-only) → `exam_format` (`1=PAS`, `0=STANDARD`) em `fiscallizeon/exams/serializers/exams.py:732`. Rejeita `base_texts` em caderno não-PAS.
 
 ## 5. Grafo de Dependências e Impacto Cruzado (Upstream & Downstream)
 

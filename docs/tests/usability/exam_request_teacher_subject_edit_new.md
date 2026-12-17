@@ -169,10 +169,20 @@ Barra compacta **logo abaixo** de `.question-type-options` e **acima** do editor
 
 ---
 
+### Textos-base da questão (herança da solicitação PAS — CU-86ak8uxku)
+
+- **Trigger no card da questão:** rodapé com `baseTextSelectionLabel(examQuestion)` — **"Adicionar texto base"**, **"1 texto base selecionado"** ou **"N textos base selecionados"**; abre `#modalBaseText` via `openBaseTextModal`.
+- **Modal `#modalBaseText`:** header **"Adicionar texto base"**, contador `${preSelectedBaseTexts.length} texto base selecionado`, textarea `#inputBaseTexts`, ação **"Criar novo texto base"** e **"Concluir seleção"**.
+- **Marcação de origem:** textos herdados exibem **"Da solicitação da coordenação"**; acervo próprio aparece sem a marcação.
+- **Pré-seleção automática:** watch de `selectedExamQuestion` pré-seleciona o texto quando `requestBaseTexts.length === 1`.
+- **Copy-on-edit:** `editBaseText` / `saveBaseText()` envia `question_id` e, se a resposta trouxer novo UUID, atualiza `baseTexts`, `preSelectedBaseTexts` e `question.baseTexts` (o original permanece intacto para os demais professores).
+- **Somente leitura para não-dono:** ao editar texto de outro usuário sem `question_id` a API responde 403; no modal, o botão **"Editar"** aparece para qualquer texto listado (ponto cego conhecido — ver plano de QA).
+
 ## 4. API Routes, Eventos e Comportamento de Lifecycle
 
 - **Revisão ortográfica (escopo `ets`):** rotas sob `/provas/api/revisao-ortografica/` (`summary`, `create`, `suggestions`, `apply`, `ignore`, `apply-many`, `detail`, `stop`, `retry`), com `{"ets": "<uuid>"}` ou `{"examTeacherSubject": "<uuid>"}`. Respostas em camelCase (`pendingByExamQuestion`, `blockApproval`, etc.).
 - **Upload/Parse API (DOCX):** `POST /exams/prova/<uuid:pk>/importar-docx/` — Envia o arquivo `.docx` multipart e retorna JSON das questões extraídas.
+- **Textos-base (PAS):** `GET/POST /questoes/api/texto_base/listar/adicionar/` e `PATCH/DELETE /questoes/api/texto_base/editar/remover/<uuid>/`; o PATCH do professor envia `question_id` para acionar o copy-on-edit. Textos da solicitação vêm de `GET /questoes/api/texto_base/prova/<exam_uuid>` (ou do contexto da ETS).
 - **Inserção de Questões (Backend API):** `POST /ai/import/` (`ai:import-questions-import`) — Submete cada questão para salvamento no caderno.
   - *Bug Conhecido (UX/Z-Index):* Caso a API retorne `HTTP 400 Bad Request` (ex: questão sem resposta correta), o erro é capturado e chama `alertTop`, mas a notificação fica **oculta atrás da camada z-index** do `fullscreen_layout` (`z-[99990]`).
 - **Custom Events Frontend (Vue ↔ Alpine):**
